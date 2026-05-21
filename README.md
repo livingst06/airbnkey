@@ -23,6 +23,8 @@ pnpm start
 Cette restauration recharge les données de la table `Apartment` depuis un backup local généré dans `backups/prod-backup-*/database-public-schema.json`.
 
 > Attention: la commande supprime d'abord toutes les lignes actuelles de `Apartment` puis réinsère le contenu du backup.
+> Par sécurité, le script refuse un backup vide, un `rowCount` incohérent ou un backup créé depuis un autre host `DATABASE_URL`.
+> Les fichiers Supabase Storage sont sauvegardés dans `storage/`, mais cette commande restaure uniquement la table `Apartment`.
 
 ### Commande (backup le plus récent)
 
@@ -39,6 +41,8 @@ node scripts/restore-prod-db-from-backup.mjs --backup=/home/livingst/dev/airbnke
 Pré-requis:
 - `DATABASE_URL` doit pointer vers la base de production à restaurer.
 - Vérifier que le serveur local n'exécute pas d'opérations d'écriture en parallèle pendant la restauration.
+- Pour restaurer volontairement une table vide, ajouter `--allow-empty-apartment-restore`.
+- Pour restaurer vers un nouveau host DB vérifié, ajouter `--allow-different-db-host`.
 
 ## Déploiement Vercel
 

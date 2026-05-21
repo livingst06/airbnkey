@@ -11,6 +11,77 @@ function parseArg(name) {
   return arg ? arg.slice(prefix.length) : null
 }
 
+function getDatabaseUrlHost() {
+  const databaseUrl = process.env.DATABASE_URL
+  if (!databaseUrl) {
+    throw new Error("Missing required env var: DATABASE_URL")
+  }
+
+  try {
+    return new URL(databaseUrl).host
+  } catch {
+    throw new Error("DATABASE_URL is not a valid URL")
+  }
+}
+
+async function readSummaryApartmentCount(backupDir) {
+  try {
+    const raw = await fs.readFile(path.join(backupDir, "SUMMARY.json"), "utf8")
+    const summary = JSON.parse(raw)
+    const table = summary.tableCounts?.find(
+      (entry) => entry.table === "Apartment",
+    )
+    return typeof table?.rowCount === "number" ? table.rowCount : null
+  } catch (error) {
+    if (error && error.code === "ENOENT") {
+      return null
+    }
+    throw error
+  }
+}
+
+async function assertBackupIsSafeToRestore({
+  backupDir,
+  backupFile,
+  payload,
+  rows,
+}) {
+  if (typeof payload.databaseUrlHost === "string") {
+    const currentDatabaseHost = getDatabaseUrlHost()
+    const allowDifferentHost = process.argv.includes("--allow-different-db-host")
+    if (payload.databaseUrlHost !== currentDatabaseHost && !allowDifferentHost) {
+      throw new Error(
+        `Refusing to restore backup from database host "${payload.databaseUrlHost}" into "${currentDatabaseHost}". Re-run with --allow-different-db-host only after verifying the target.`,
+      )
+    }
+  }
+
+  const declaredRowCount = payload.tables?.find(
+    (table) => table.table === "Apartment",
+  )?.rowCount
+  if (typeof declaredRowCount === "number" && declaredRowCount !== rows.length) {
+    throw new Error(
+      `Refusing to restore inconsistent backup: Apartment rowCount is ${declaredRowCount}, but ${rows.length} rows were found in ${backupFile}.`,
+    )
+  }
+
+  const summaryRowCount = await readSummaryApartmentCount(backupDir)
+  if (summaryRowCount !== null && summaryRowCount !== rows.length) {
+    throw new Error(
+      `Refusing to restore inconsistent backup: SUMMARY.json reports ${summaryRowCount} Apartment rows, but ${rows.length} rows were found in ${backupFile}.`,
+    )
+  }
+
+  const allowEmptyRestore = process.argv.includes(
+    "--allow-empty-apartment-restore",
+  )
+  if (rows.length === 0 && !allowEmptyRestore) {
+    throw new Error(
+      "Refusing to restore an empty Apartment backup because this would delete every current apartment. Re-run with --allow-empty-apartment-restore only if production should be empty.",
+    )
+  }
+}
+
 async function resolveLatestBackupDir() {
   const backupsRoot = path.resolve("backups")
   const entries = await fs.readdir(backupsRoot, { withFileTypes: true })
@@ -47,6 +118,8 @@ async function main() {
   }
 
   const rows = apartmentTable.rows
+  await assertBackupIsSafeToRestore({ backupDir, backupFile, payload, rows })
+
   const prisma = new PrismaClient()
 
   try {
