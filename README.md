@@ -38,6 +38,7 @@ node scripts/restore-prod-db-from-backup.mjs --backup=/home/livingst/dev/airbnke
 
 Pré-requis:
 - `DATABASE_URL` doit pointer vers la base de production à restaurer.
+- Le script refuse par défaut les backups vides et les backups créés depuis un autre projet Supabase / host DB. Les overrides `--allow-empty-apartment-restore` et `--allow-database-target-mismatch` doivent rester réservés aux restaurations explicitement vérifiées.
 - Vérifier que le serveur local n'exécute pas d'opérations d'écriture en parallèle pendant la restauration.
 
 ## Déploiement Vercel
