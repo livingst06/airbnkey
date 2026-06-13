@@ -20,11 +20,19 @@ export function decodeSupabaseJwtPayload(
   }
 }
 
+function looksLikeJwt(value: string): boolean {
+  return value.trim().split(".").length === 3
+}
+
 /** Retourne un message utilisateur si la clé ou l’URL sont incohérents ; sinon null. */
 export function getServiceRoleKeyConfigurationError(
   serviceRoleKey: string,
   supabaseProjectUrl: string,
 ): string | null {
+  if (!looksLikeJwt(serviceRoleKey)) {
+    return null
+  }
+
   const payload = decodeSupabaseJwtPayload(serviceRoleKey)
   if (!payload) {
     return "SUPABASE_SERVICE_ROLE_KEY invalide ou tronquée (vérifiez copie-colle sans guillemets ni espace parasite dans les variables Vercel)."

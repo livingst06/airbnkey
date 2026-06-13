@@ -105,7 +105,7 @@ function shouldOpenDialogFromMap() {
 }
 
 function shouldTrackViewportResizes() {
-  return canUseMapHoverInteractions()
+  return typeof window !== "undefined"
 }
 
 function isTouchDeviceMapMode() {
@@ -521,7 +521,7 @@ export function ApartmentMap({
       mapRef.current = map
 
       mapResizeObserverRef.current?.disconnect()
-      if (shouldTrackViewportResizes()) {
+      if (typeof ResizeObserver !== "undefined") {
         mapResizeObserverRef.current = new ResizeObserver(() => {
           scheduleResize()
         })
