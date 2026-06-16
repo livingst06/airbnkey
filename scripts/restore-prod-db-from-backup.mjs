@@ -11,6 +11,10 @@ function parseArg(name) {
   return arg ? arg.slice(prefix.length) : null
 }
 
+function hasFlag(name) {
+  return process.argv.includes(name)
+}
+
 async function resolveLatestBackupDir() {
   const backupsRoot = path.resolve("backups")
   const entries = await fs.readdir(backupsRoot, { withFileTypes: true })
@@ -27,12 +31,13 @@ async function resolveLatestBackupDir() {
 }
 
 async function main() {
-  const confirm = process.argv.includes("--yes-i-understand")
+  const confirm = hasFlag("--yes-i-understand")
   if (!confirm) {
     throw new Error(
       "Refusing to run without confirmation flag. Re-run with --yes-i-understand"
     )
   }
+  const allowEmptyApartments = hasFlag("--allow-empty-apartment-restore")
 
   const backupArg = parseArg("--backup")
   const backupDir = backupArg ? path.resolve(backupArg) : await resolveLatestBackupDir()
@@ -47,6 +52,20 @@ async function main() {
   }
 
   const rows = apartmentTable.rows
+  if (
+    typeof apartmentTable.rowCount === "number" &&
+    apartmentTable.rowCount !== rows.length
+  ) {
+    throw new Error(
+      `Refusing to restore Apartment backup with mismatched rowCount (${apartmentTable.rowCount}) and rows (${rows.length}): ${backupFile}`
+    )
+  }
+  if (rows.length === 0 && !allowEmptyApartments) {
+    throw new Error(
+      `Refusing to restore 0 Apartment rows from backup: ${backupFile}. Re-run with --allow-empty-apartment-restore only if wiping apartments is intentional.`
+    )
+  }
+
   const prisma = new PrismaClient()
 
   try {
