@@ -2,13 +2,8 @@ import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 
+import { safeNextPath } from "@/lib/auth-redirect"
 import { getSupabasePublicEnv } from "@/lib/supabase/env"
-
-function safeNextPath(nextParam: string | null): string {
-  if (!nextParam || !nextParam.startsWith("/")) return "/"
-  if (nextParam.startsWith("//")) return "/"
-  return nextParam
-}
 
 function getPublicSiteOrigin(): string | null {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
