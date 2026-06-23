@@ -2,8 +2,11 @@ import "dotenv/config"
 
 import fs from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { createClient } from "@supabase/supabase-js"
+
+const STORAGE_LIST_PAGE_SIZE = 1000
 
 function getRequiredEnv(name) {
   const value = process.env[name]
@@ -71,25 +74,31 @@ async function backupDatabase({ outputDir, supabase }) {
   }
 }
 
-async function listFilesRecursive(bucketClient, prefix = "") {
+export async function listFilesRecursive(bucketClient, prefix = "") {
   const files = []
-  const { data, error } = await bucketClient.list(prefix, {
-    limit: 1000,
-    offset: 0,
-    sortBy: { column: "name", order: "asc" },
-  })
-  if (error) throw new Error(`Storage list failed at "${prefix}": ${error.message}`)
-  if (!data) return files
 
-  for (const entry of data) {
-    const fullPath = prefix ? `${prefix}/${entry.name}` : entry.name
-    const isFolder = entry.id == null
-    if (isFolder) {
-      files.push(...(await listFilesRecursive(bucketClient, fullPath)))
-    } else {
-      files.push(fullPath)
+  for (let offset = 0; ; offset += STORAGE_LIST_PAGE_SIZE) {
+    const { data, error } = await bucketClient.list(prefix, {
+      limit: STORAGE_LIST_PAGE_SIZE,
+      offset,
+      sortBy: { column: "name", order: "asc" },
+    })
+    if (error) throw new Error(`Storage list failed at "${prefix}": ${error.message}`)
+
+    const page = data ?? []
+    for (const entry of page) {
+      const fullPath = prefix ? `${prefix}/${entry.name}` : entry.name
+      const isFolder = entry.id == null
+      if (isFolder) {
+        files.push(...(await listFilesRecursive(bucketClient, fullPath)))
+      } else {
+        files.push(fullPath)
+      }
     }
+
+    if (page.length < STORAGE_LIST_PAGE_SIZE) break
   }
+
   return files
 }
 
@@ -166,7 +175,9 @@ async function main() {
   console.log(JSON.stringify(summary, null, 2))
 }
 
-main().catch((error) => {
-  console.error(error?.stack || error?.message || String(error))
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || String(error))
+    process.exit(1)
+  })
+}
