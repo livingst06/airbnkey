@@ -289,17 +289,24 @@ export function ApartmentMap({
     const firstImage = getApartmentImageSrc(apartment.images)
     const popupContent = document.createElement("div")
     popupContent.className = "popup-card cursor-pointer"
-    popupContent.innerHTML = `
-      <img
-        src="${firstImage}"
-        alt="${escapeHtml(apartment.title)}"
-        class="popup-image"
-      />
-      <div class="popup-body">
-        <div class="popup-title">${escapeHtml(apartment.title)}</div>
-        <div class="popup-meta">${escapeHtml(meta)}</div>
-      </div>
-    `
+    const popupImage = document.createElement("img")
+    popupImage.src = firstImage
+    popupImage.alt = apartment.title
+    popupImage.className = "popup-image"
+
+    const popupBody = document.createElement("div")
+    popupBody.className = "popup-body"
+
+    const popupTitle = document.createElement("div")
+    popupTitle.className = "popup-title"
+    popupTitle.textContent = apartment.title
+
+    const popupMeta = document.createElement("div")
+    popupMeta.className = "popup-meta"
+    popupMeta.textContent = meta
+
+    popupBody.append(popupTitle, popupMeta)
+    popupContent.append(popupImage, popupBody)
 
     const scheduleMapHoverLeave = () => {
       if (!canUseMapHoverInteractions()) return

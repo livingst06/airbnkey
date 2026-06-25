@@ -50,6 +50,27 @@ const requiredCityField = z
   .trim()
   .min(1, `${APARTMENT_FIELD_LABELS.city} is required`)
 
+function isAllowedImageSrc(value: string): boolean {
+  if (value.length === 0) return true
+  if (/["'<>]/.test(value)) return false
+  if (value.startsWith("/") && !value.startsWith("//")) return true
+  if (value.startsWith("data:image/")) return true
+
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+const imageSrcField = z
+  .string()
+  .trim()
+  .refine(isAllowedImageSrc, {
+    message: `${APARTMENT_FIELD_LABELS.images} must be valid image URLs or public paths`,
+  })
+
 export const apartmentFormSchema = z.object({
   title: z.string().min(1, `${APARTMENT_FIELD_LABELS.title} is required`),
   description: z.string().min(1, `${APARTMENT_FIELD_LABELS.description} is required`),
@@ -64,7 +85,7 @@ export const apartmentFormSchema = z.object({
   latitude: z.coerce.number().finite(),
   longitude: z.coerce.number().finite(),
   images: z
-    .array(z.string())
+    .array(imageSrcField)
     .max(
       MAX_APARTMENT_IMAGES,
       `You can upload up to ${MAX_APARTMENT_IMAGES} ${APARTMENT_FIELD_LABELS.images}`,
