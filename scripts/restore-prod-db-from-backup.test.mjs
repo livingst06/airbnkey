@@ -46,10 +46,13 @@ test("validateRestorePayload refuses backups from another database host", () => 
 })
 
 test("validateRestorePayload refuses backups without a recorded database host", () => {
+  const payload = backupPayload([{ id: "apartment-1" }])
+  delete payload.databaseUrlHost
+
   assert.throws(
     () =>
       validateRestorePayload(
-        backupPayload([{ id: "apartment-1" }], undefined),
+        payload,
         DATABASE_URL,
       ),
     /missing databaseUrlHost/,
