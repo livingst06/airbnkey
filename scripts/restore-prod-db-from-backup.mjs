@@ -2,6 +2,7 @@ import "dotenv/config"
 
 import fs from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { PrismaClient } from "@prisma/client"
 
@@ -26,6 +27,54 @@ async function resolveLatestBackupDir() {
   return path.join(backupsRoot, dirs[dirs.length - 1])
 }
 
+export function getDatabaseUrlHost(databaseUrl) {
+  return new URL(databaseUrl).host
+}
+
+export function getRestoreSafetyErrors({
+  payload,
+  rows,
+  databaseUrl,
+  allowEmptyRestore = false,
+  allowHostMismatch = false,
+}) {
+  const errors = []
+  const backupHost =
+    typeof payload?.databaseUrlHost === "string" && payload.databaseUrlHost.trim()
+      ? payload.databaseUrlHost.trim()
+      : null
+  let targetHost = null
+
+  if (!backupHost) {
+    errors.push("backup metadata is missing databaseUrlHost")
+  }
+
+  try {
+    targetHost = getDatabaseUrlHost(databaseUrl)
+  } catch {
+    errors.push("DATABASE_URL is not a valid URL")
+  }
+
+  if (
+    backupHost &&
+    targetHost &&
+    backupHost !== targetHost &&
+    !allowHostMismatch
+  ) {
+    errors.push(
+      `backup source host "${backupHost}" does not match target DATABASE_URL host "${targetHost}"`
+    )
+  }
+
+  if (rows.length === 0 && !allowEmptyRestore) {
+    errors.push(
+      "backup contains 0 Apartment rows; use --allow-empty-restore only for an intentional wipe"
+    )
+  }
+
+  return errors
+}
+
 async function main() {
   const confirm = process.argv.includes("--yes-i-understand")
   if (!confirm) {
@@ -47,6 +96,24 @@ async function main() {
   }
 
   const rows = apartmentTable.rows
+  const databaseUrl = process.env.DATABASE_URL
+  if (!databaseUrl) {
+    throw new Error("Missing required env var: DATABASE_URL")
+  }
+
+  const safetyErrors = getRestoreSafetyErrors({
+    payload,
+    rows,
+    databaseUrl,
+    allowEmptyRestore: process.argv.includes("--allow-empty-restore"),
+    allowHostMismatch: process.argv.includes("--allow-host-mismatch"),
+  })
+  if (safetyErrors.length > 0) {
+    throw new Error(
+      `Refusing destructive restore:\n- ${safetyErrors.join("\n- ")}`
+    )
+  }
+
   const prisma = new PrismaClient()
 
   try {
@@ -65,6 +132,8 @@ async function main() {
       {
         restoredTable: "Apartment",
         restoredRowCount: rows.length,
+        backupDatabaseUrlHost: payload.databaseUrlHost,
+        targetDatabaseUrlHost: getDatabaseUrlHost(databaseUrl),
         backupDir,
         backupFile,
       },
@@ -74,7 +143,9 @@ async function main() {
   )
 }
 
-main().catch((error) => {
-  console.error(error?.stack || error?.message || String(error))
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || String(error))
+    process.exit(1)
+  })
+}
