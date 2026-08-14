@@ -6,6 +6,7 @@ import {
   apartmentToPrismaUpdateData,
   rowToApartment,
 } from "@/lib/apartment-db-mapper"
+import { stagingPositionsForApartmentOrder } from "@/lib/apartment-order"
 import { prisma } from "@/lib/prisma"
 import type { Apartment } from "@/types/apartments"
 
@@ -106,28 +107,34 @@ function apartmentOrderValues(
   )
 }
 
-/** Réordonne en deux UPDATEs (évite unique + timeout d’une tx à ~70 aller-retours). */
+/**
+ * Réordonne en deux UPDATEs groupés (évite collisions unique + l’ancienne tx
+ * à ~70 allers-retours). Les deux statements sont dans une transaction : si le
+ * second échoue, on ne laisse pas des `position` négatives persistées — PostgreSQL
+ * vérifie l’unicité ligne par ligne, et un second essai avec un autre ordre
+ * unique-violait alors contre les restes `-(i+1)`.
+ */
 export async function updateApartmentsOrderDb(
   ordered: { id: string; position: number }[],
 ): Promise<void> {
   if (ordered.length === 0) return
 
-  const negatives = apartmentOrderValues(
-    ordered.map((row, i) => ({ id: row.id, position: -(i + 1) })),
-  )
+  const negatives = apartmentOrderValues(stagingPositionsForApartmentOrder(ordered))
   const finals = apartmentOrderValues(ordered)
 
-  await prisma.$executeRaw`
-    UPDATE "Apartment" AS a
-    SET "position" = d.position
-    FROM (VALUES ${negatives}) AS d(id, position)
-    WHERE a.id = d.id
-  `
-  await prisma.$executeRaw`
-    UPDATE "Apartment" AS a
-    SET "position" = d.position
-    FROM (VALUES ${finals}) AS d(id, position)
-    WHERE a.id = d.id
-  `
+  await prisma.$transaction([
+    prisma.$executeRaw`
+      UPDATE "Apartment" AS a
+      SET "position" = d.position
+      FROM (VALUES ${negatives}) AS d(id, position)
+      WHERE a.id = d.id
+    `,
+    prisma.$executeRaw`
+      UPDATE "Apartment" AS a
+      SET "position" = d.position
+      FROM (VALUES ${finals}) AS d(id, position)
+      WHERE a.id = d.id
+    `,
+  ])
 }
 

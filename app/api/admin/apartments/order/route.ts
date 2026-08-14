@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache"
 import { NextResponse } from "next/server"
 
 import { isCurrentUserAdmin } from "@/lib/admin-auth"
@@ -56,6 +57,11 @@ export async function POST(request: Request) {
     }
 
     await updateApartmentsOrderDb(byPos)
+    try {
+      revalidatePath("/")
+    } catch (error) {
+      console.error("[apartments] revalidatePath failed", error)
+    }
     return NextResponse.json({ ok: true as const })
   } catch (error) {
     console.error("[apartments] order not saved", error)
