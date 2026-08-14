@@ -10,6 +10,7 @@ import { toast } from "sonner"
 import { useAdminUi } from "@/app/components/admin-ui-context"
 import { useMapLayout } from "@/app/components/map-layout-context"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { AUTH_NEXT_COOKIE } from "@/lib/auth-next-path"
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser-client"
 import { cn } from "@/lib/utils"
 
@@ -77,20 +78,6 @@ function MapLayoutToggle() {
 
 type OAuthProvider = "google" | "facebook" | "apple"
 
-function getPublicSiteOrigin(): string | null {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim()
-  if (!siteUrl) return null
-  try {
-    return new URL(siteUrl).origin
-  } catch {
-    return null
-  }
-}
-
-function resolveAuthRedirectOrigin() {
-  return getPublicSiteOrigin()
-}
-
 function AuthControls() {
   const { isSignedIn, userEmail, setAdminMode } = useAdminUi()
   const router = useRouter()
@@ -117,14 +104,12 @@ function AuthControls() {
       setPendingAction(provider)
       try {
         const supabase = getSupabaseBrowserClient()
-        const origin = resolveAuthRedirectOrigin()
-        if (!origin) {
-          throw new Error(
-            "Sign-in unavailable: set NEXT_PUBLIC_SITE_URL to your public site URL (e.g. https://airbnkey.fr).",
-          )
-        }
+        const origin = window.location.origin
         const nextPath = pathname || "/"
-        const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`
+        // Pas de query string : Supabase compare redirectTo à la allowlist.
+        // `?next=` fait souvent tomber sur le Site URL (prod).
+        document.cookie = `${AUTH_NEXT_COOKIE}=${encodeURIComponent(nextPath)}; Path=/; Max-Age=600; SameSite=Lax`
+        const redirectTo = `${origin}/auth/callback`
         const { error } = await supabase.auth.signInWithOAuth({
           provider,
           options: { redirectTo },

@@ -1,10 +1,9 @@
 "use server"
 
 import { Prisma } from "@prisma/client"
-import { revalidatePath, updateTag } from "next/cache"
+import { revalidatePath } from "next/cache"
 
 import {
-  APARTMENTS_CACHE_TAG,
   createApartmentDb,
   deleteApartmentDb,
   getApartmentsFresh,
@@ -17,10 +16,13 @@ import { isCurrentUserAdmin } from "@/lib/admin-auth"
 import type { ApartmentFormInput } from "@/lib/apartment-zod"
 import type { Apartment } from "@/types/apartments"
 
-/** Invalide le cache `unstable_cache` taggé (server actions → `updateTag`). */
+/** Rafraîchit la page d’accueil. Ne doit jamais faire échouer une mutation déjà écrite. */
 function invalidateApartmentListCache() {
-  updateTag(APARTMENTS_CACHE_TAG)
-  revalidatePath("/")
+  try {
+    revalidatePath("/")
+  } catch (error) {
+    console.error("[apartments] revalidatePath failed", error)
+  }
 }
 
 /** Liste ordonnée comme la DB — pour synchroniser le client après mutation. */
@@ -180,6 +182,7 @@ export async function updateApartmentsOrderAction(
   ordered: { id: string; position: number }[],
 ) {
   if (!(await isCurrentUserAdmin())) {
+    console.error("[apartments] order denied: not admin")
     return { ok: false as const, error: "Not authorized" }
   }
   if (ordered.length === 0) {
@@ -187,22 +190,29 @@ export async function updateApartmentsOrderAction(
   }
   const current = await getApartmentsFresh()
   if (ordered.length !== current.length) {
+    console.error("[apartments] order denied: incomplete list", {
+      ordered: ordered.length,
+      current: current.length,
+    })
     return { ok: false as const, error: "Incomplete list" }
   }
   const expectedIds = new Set(current.map((a) => a.id))
   const seen = new Set<string>()
   for (const row of ordered) {
     if (!expectedIds.has(row.id) || seen.has(row.id)) {
+      console.error("[apartments] order denied: invalid ids")
       return { ok: false as const, error: "Invalid apartment IDs" }
     }
     seen.add(row.id)
   }
   if (seen.size !== expectedIds.size) {
+    console.error("[apartments] order denied: id mismatch")
     return { ok: false as const, error: "Invalid apartment IDs" }
   }
   const byPos = [...ordered].sort((a, b) => a.position - b.position)
   for (let i = 0; i < byPos.length; i++) {
     if (byPos[i].position !== i) {
+      console.error("[apartments] order denied: invalid positions")
       return { ok: false as const, error: "Invalid apartment positions" }
     }
   }
@@ -210,7 +220,8 @@ export async function updateApartmentsOrderAction(
     await updateApartmentsOrderDb(byPos)
     invalidateApartmentListCache()
     return { ok: true as const }
-  } catch {
+  } catch (error) {
+    console.error("[apartments] order not saved", error)
     return { ok: false as const, error: "Order not saved" }
   }
 }

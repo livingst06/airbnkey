@@ -14,7 +14,6 @@ import {
   deleteApartmentAction,
   listApartmentsAction,
   updateApartmentAction,
-  updateApartmentsOrderAction,
 } from "@/app/actions/apartments"
 import { mapAdminActionErrorToUserMessage } from "@/lib/apartment-form-error-message"
 import type { ApartmentFormInput } from "@/lib/apartment-zod"
@@ -139,15 +138,37 @@ export function ApartmentsProvider({
     (ordered: { id: string; position: number }[]) => {
       setApartments((prev) => applyApartmentOrder(prev, ordered))
       void (async () => {
-        const r = await updateApartmentsOrderAction(ordered)
-        if (!r.ok) {
+        try {
+          const res = await fetch("/api/admin/apartments/order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ ordered }),
+          })
+          const payload = (await res.json().catch(() => null)) as
+            | { ok?: boolean; error?: string }
+            | null
+          if (!res.ok || payload?.ok !== true) {
+            clearApartmentOrderPersistence()
+            toast.error(
+              actionErrorMessage("Order could not be saved.", {
+                error: payload?.error ?? `HTTP ${res.status}`,
+              }),
+            )
+            await syncFromDb()
+            return
+          }
+          persistApartmentOrder(ordered)
+          window.dispatchEvent(new Event(APARTMENTS_SYNC_EVENT))
+        } catch (error) {
           clearApartmentOrderPersistence()
-          toast.error(actionErrorMessage("Order could not be saved.", r))
+          const message =
+            error instanceof Error && error.message.trim()
+              ? error.message
+              : "Order could not be saved."
+          toast.error(message)
           await syncFromDb()
-          return
         }
-        persistApartmentOrder(ordered)
-        window.dispatchEvent(new Event(APARTMENTS_SYNC_EVENT))
       })()
     },
     [syncFromDb],

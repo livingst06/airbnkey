@@ -98,24 +98,36 @@ export async function deleteApartmentDb(id: string): Promise<boolean> {
   }
 }
 
-/** Réordonne en deux passes pour éviter les collisions temporaires sur `position`. */
+function apartmentOrderValues(
+  rows: { id: string; position: number }[],
+) {
+  return Prisma.join(
+    rows.map((row) => Prisma.sql`(${row.id}, ${row.position}::int)`),
+  )
+}
+
+/** Réordonne en deux UPDATEs (évite unique + timeout d’une tx à ~70 aller-retours). */
 export async function updateApartmentsOrderDb(
   ordered: { id: string; position: number }[],
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    for (let i = 0; i < ordered.length; i++) {
-      const { id } = ordered[i]
-      await tx.apartment.update({
-        where: { id },
-        data: { position: -(i + 1) },
-      })
-    }
-    for (const { id, position } of ordered) {
-      await tx.apartment.update({
-        where: { id },
-        data: { position },
-      })
-    }
-  })
+  if (ordered.length === 0) return
+
+  const negatives = apartmentOrderValues(
+    ordered.map((row, i) => ({ id: row.id, position: -(i + 1) })),
+  )
+  const finals = apartmentOrderValues(ordered)
+
+  await prisma.$executeRaw`
+    UPDATE "Apartment" AS a
+    SET "position" = d.position
+    FROM (VALUES ${negatives}) AS d(id, position)
+    WHERE a.id = d.id
+  `
+  await prisma.$executeRaw`
+    UPDATE "Apartment" AS a
+    SET "position" = d.position
+    FROM (VALUES ${finals}) AS d(id, position)
+    WHERE a.id = d.id
+  `
 }
 
