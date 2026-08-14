@@ -46,3 +46,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# copies locales de skills (hors app)
+/.agents/
+
+# sauvegardes prod (images + dumps) — ne pas versionner
+/backups/
+
+# cache CLI Supabase
+/supabase/.temp/
