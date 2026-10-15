@@ -2,6 +2,7 @@ import "dotenv/config"
 
 import fs from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { PrismaClient } from "@prisma/client"
 
@@ -26,6 +27,52 @@ async function resolveLatestBackupDir() {
   return path.join(backupsRoot, dirs[dirs.length - 1])
 }
 
+function databaseHost(databaseUrl) {
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is required before restoring a backup")
+  }
+
+  try {
+    return new URL(databaseUrl).host.toLowerCase()
+  } catch {
+    throw new Error("DATABASE_URL is not a valid PostgreSQL URL")
+  }
+}
+
+export function validateRestorePayload({ payload, backupFile, databaseUrl }) {
+  const apartmentTable = payload.tables?.find((table) => table.table === "Apartment")
+
+  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
+    throw new Error(`Apartment table not found in backup file: ${backupFile}`)
+  }
+
+  const rows = apartmentTable.rows
+  if (rows.length === 0) {
+    throw new Error(
+      `Refusing to restore an empty Apartment backup because it would delete all current listings: ${backupFile}`
+    )
+  }
+
+  const sourceHost =
+    typeof payload.databaseUrlHost === "string"
+      ? payload.databaseUrlHost.trim().toLowerCase()
+      : ""
+  if (!sourceHost) {
+    throw new Error(
+      `Backup file is missing databaseUrlHost safety metadata: ${backupFile}`
+    )
+  }
+
+  const targetHost = databaseHost(databaseUrl)
+  if (sourceHost !== targetHost) {
+    throw new Error(
+      `Refusing to restore backup from database host "${sourceHost}" into "${targetHost}"`
+    )
+  }
+
+  return rows
+}
+
 async function main() {
   const confirm = process.argv.includes("--yes-i-understand")
   if (!confirm) {
@@ -40,13 +87,11 @@ async function main() {
 
   const raw = await fs.readFile(backupFile, "utf8")
   const payload = JSON.parse(raw)
-  const apartmentTable = payload.tables?.find((table) => table.table === "Apartment")
-
-  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
-    throw new Error(`Apartment table not found in backup file: ${backupFile}`)
-  }
-
-  const rows = apartmentTable.rows
+  const rows = validateRestorePayload({
+    payload,
+    backupFile,
+    databaseUrl: process.env.DATABASE_URL,
+  })
   const prisma = new PrismaClient()
 
   try {
@@ -74,7 +119,9 @@ async function main() {
   )
 }
 
-main().catch((error) => {
-  console.error(error?.stack || error?.message || String(error))
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || String(error))
+    process.exit(1)
+  })
+}
