@@ -11,6 +11,12 @@ function parseArg(name) {
   return arg ? arg.slice(prefix.length) : null
 }
 
+function getRequiredEnv(name) {
+  const value = process.env[name]
+  if (!value) throw new Error(`Missing required env var: ${name}`)
+  return value
+}
+
 async function resolveLatestBackupDir() {
   const backupsRoot = path.resolve("backups")
   const entries = await fs.readdir(backupsRoot, { withFileTypes: true })
@@ -47,6 +53,31 @@ async function main() {
   }
 
   const rows = apartmentTable.rows
+  if (rows.length === 0 && !process.argv.includes("--allow-empty")) {
+    throw new Error(
+      "Refusing to restore an empty Apartment backup. Re-run with --allow-empty only if the target should be emptied."
+    )
+  }
+
+  const currentDatabaseHost = new URL(getRequiredEnv("DATABASE_URL")).host
+  const backupDatabaseHost =
+    typeof payload.databaseUrlHost === "string" ? payload.databaseUrlHost : null
+  const confirmedHost = parseArg("--confirm-database-host")
+  if (
+    backupDatabaseHost &&
+    backupDatabaseHost !== currentDatabaseHost &&
+    confirmedHost !== currentDatabaseHost
+  ) {
+    throw new Error(
+      `Backup was created from database host "${backupDatabaseHost}", but DATABASE_URL points to "${currentDatabaseHost}". Re-run with --confirm-database-host=${currentDatabaseHost} only if this target is intentional.`
+    )
+  }
+  if (!backupDatabaseHost && confirmedHost !== currentDatabaseHost) {
+    throw new Error(
+      `Backup does not record its source database host. Re-run with --confirm-database-host=${currentDatabaseHost} to confirm this destructive restore target.`
+    )
+  }
+
   const prisma = new PrismaClient()
 
   try {
@@ -67,6 +98,8 @@ async function main() {
         restoredRowCount: rows.length,
         backupDir,
         backupFile,
+        targetDatabaseHost: currentDatabaseHost,
+        backupDatabaseHost,
       },
       null,
       2

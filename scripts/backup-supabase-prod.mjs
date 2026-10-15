@@ -45,9 +45,15 @@ async function backupDatabase({ outputDir, supabase }) {
   // Keep explicit list to avoid missing hidden/system-like tables and to stay restore-friendly.
   const tablesToBackup = ["Apartment", "_prisma_migrations"]
   const tableBackups = []
+  const allowEmpty = process.argv.includes("--allow-empty")
 
   for (const tableName of tablesToBackup) {
     const rows = await fetchAllRows(supabase, tableName)
+    if (tableName === "Apartment" && rows.length === 0 && !allowEmpty) {
+      throw new Error(
+        'Refusing to write an empty Apartment backup. Re-run with --allow-empty only if production intentionally has no apartments.'
+      )
+    }
     tableBackups.push({
       table: tableName,
       rowCount: rows.length,

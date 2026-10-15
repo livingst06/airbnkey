@@ -39,6 +39,8 @@ node scripts/restore-prod-db-from-backup.mjs --backup=/home/livingst/dev/airbnke
 Pré-requis:
 - `DATABASE_URL` doit pointer vers la base de production à restaurer.
 - Vérifier que le serveur local n'exécute pas d'opérations d'écriture en parallèle pendant la restauration.
+- Le script refuse un backup `Apartment` vide sauf avec `--allow-empty`.
+- Si le host `DATABASE_URL` diffère de celui enregistré dans le backup, confirmer explicitement la cible avec `--confirm-database-host=<host>`.
 
 ## Déploiement Vercel
 
