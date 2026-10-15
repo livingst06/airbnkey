@@ -2,6 +2,7 @@ import "dotenv/config"
 
 import fs from "node:fs/promises"
 import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { PrismaClient } from "@prisma/client"
 
@@ -26,6 +27,46 @@ async function resolveLatestBackupDir() {
   return path.join(backupsRoot, dirs[dirs.length - 1])
 }
 
+function parseDatabaseUrlHost(databaseUrl) {
+  if (!databaseUrl) {
+    throw new Error("Missing required env var: DATABASE_URL")
+  }
+
+  try {
+    return new URL(databaseUrl).host
+  } catch {
+    throw new Error("DATABASE_URL must be a valid database URL")
+  }
+}
+
+export function validateRestorePayload(payload, databaseUrl = process.env.DATABASE_URL) {
+  const apartmentTable = payload?.tables?.find((table) => table.table === "Apartment")
+
+  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
+    throw new Error("Apartment table not found in backup file")
+  }
+
+  const rows = apartmentTable.rows
+  if (rows.length === 0) {
+    throw new Error("Refusing to restore an empty Apartment backup")
+  }
+
+  const backupHost =
+    typeof payload?.databaseUrlHost === "string" ? payload.databaseUrlHost.trim() : ""
+  if (backupHost.length === 0) {
+    throw new Error("Backup is missing databaseUrlHost; refusing destructive restore")
+  }
+
+  const targetHost = parseDatabaseUrlHost(databaseUrl)
+  if (targetHost !== backupHost) {
+    throw new Error(
+      `Refusing to restore backup from ${backupHost} into ${targetHost}`
+    )
+  }
+
+  return { rows, backupHost, targetHost }
+}
+
 async function main() {
   const confirm = process.argv.includes("--yes-i-understand")
   if (!confirm) {
@@ -40,13 +81,7 @@ async function main() {
 
   const raw = await fs.readFile(backupFile, "utf8")
   const payload = JSON.parse(raw)
-  const apartmentTable = payload.tables?.find((table) => table.table === "Apartment")
-
-  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
-    throw new Error(`Apartment table not found in backup file: ${backupFile}`)
-  }
-
-  const rows = apartmentTable.rows
+  const { rows, backupHost, targetHost } = validateRestorePayload(payload)
   const prisma = new PrismaClient()
 
   try {
@@ -65,6 +100,8 @@ async function main() {
       {
         restoredTable: "Apartment",
         restoredRowCount: rows.length,
+        backupDatabaseHost: backupHost,
+        targetDatabaseHost: targetHost,
         backupDir,
         backupFile,
       },
@@ -74,7 +111,9 @@ async function main() {
   )
 }
 
-main().catch((error) => {
-  console.error(error?.stack || error?.message || String(error))
-  process.exit(1)
-})
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || String(error))
+    process.exit(1)
+  })
+}
