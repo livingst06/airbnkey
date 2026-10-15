@@ -23,6 +23,7 @@ pnpm start
 Cette restauration recharge les données de la table `Apartment` depuis un backup local généré dans `backups/prod-backup-*/database-public-schema.json`.
 
 > Attention: la commande supprime d'abord toutes les lignes actuelles de `Apartment` puis réinsère le contenu du backup.
+> Par sécurité, un backup contenant `0` appartement est refusé par défaut. Ajouter `--allow-empty-apartment-restore` uniquement si l'objectif est de vider la table.
 
 ### Commande (backup le plus récent)
 
