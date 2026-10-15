@@ -10,8 +10,16 @@ import { tryCreateSupabaseAdminClient } from "@/lib/supabase/admin-client"
 
 export const runtime = "nodejs"
 
+const STAGED_IMAGE_SOURCE_PREFIX = "apartments/raw/"
+
 function jsonError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status })
+}
+
+function isStagedImageSourcePath(path: string): boolean {
+  if (!path.startsWith(STAGED_IMAGE_SOURCE_PREFIX)) return false
+  if (path.includes("\\") || path.includes("//")) return false
+  return !path.split("/").includes("..")
 }
 
 function mapUploadErrorMessage(raw: string): string {
@@ -72,6 +80,9 @@ export async function POST(request: Request) {
       const sourcePath = body.sourcePath?.trim()
       if (!sourcePath) {
         return jsonError("Missing source path for image processing.", 400)
+      }
+      if (!isStagedImageSourcePath(sourcePath)) {
+        return jsonError("Invalid source path for image processing.", 400)
       }
 
       const { data: sourceBlob, error: downloadError } = await supabase.storage
