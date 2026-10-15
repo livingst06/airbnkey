@@ -25,9 +25,19 @@ export function getServiceRoleKeyConfigurationError(
   serviceRoleKey: string,
   supabaseProjectUrl: string,
 ): string | null {
-  const payload = decodeSupabaseJwtPayload(serviceRoleKey)
+  const key = serviceRoleKey.trim()
+
+  if (key.startsWith("sb_secret_")) {
+    return null
+  }
+
+  if (key.startsWith("sb_publishable_")) {
+    return "SUPABASE_SERVICE_ROLE_KEY doit être une clé backend secrète (sb_secret_... ou JWT service_role), pas une clé publishable."
+  }
+
+  const payload = decodeSupabaseJwtPayload(key)
   if (!payload) {
-    return "SUPABASE_SERVICE_ROLE_KEY invalide ou tronquée (vérifiez copie-colle sans guillemets ni espace parasite dans les variables Vercel)."
+    return "SUPABASE_SERVICE_ROLE_KEY invalide ou tronquée (utilisez une clé sb_secret_... ou le JWT service_role legacy, sans guillemets ni espace parasite dans les variables Vercel)."
   }
 
   const role = payload.role
@@ -35,7 +45,7 @@ export function getServiceRoleKeyConfigurationError(
     return "SUPABASE_SERVICE_ROLE_KEY doit être la clé secret service_role (Settings > API), pas la clé anon « publishable »."
   }
   if (role !== "service_role") {
-    return `SUPABASE_SERVICE_ROLE_KEY doit être un JWT avec role \"service_role\" (role actuel dans le jeton : ${String(role)}).`
+    return `SUPABASE_SERVICE_ROLE_KEY doit être une clé sb_secret_... ou un JWT avec role \"service_role\" (role actuel dans le jeton : ${String(role)}).`
   }
 
   const ref = typeof payload.ref === "string" ? payload.ref : null
