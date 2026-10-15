@@ -2,6 +2,7 @@ import "dotenv/config"
 
 import fs from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 
 import { PrismaClient } from "@prisma/client"
 
@@ -26,6 +27,46 @@ async function resolveLatestBackupDir() {
   return path.join(backupsRoot, dirs[dirs.length - 1])
 }
 
+function getRequiredEnv(name) {
+  const value = process.env[name]
+  if (!value) throw new Error(`Missing required env var: ${name}`)
+  return value
+}
+
+function getDatabaseHost(databaseUrl) {
+  return new URL(databaseUrl).host
+}
+
+export function getValidatedApartmentRows(payload, backupFile, targetDatabaseUrl) {
+  const apartmentTable = payload.tables?.find((table) => table.table === "Apartment")
+
+  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
+    throw new Error(`Apartment table not found in backup file: ${backupFile}`)
+  }
+
+  if (apartmentTable.rows.length === 0) {
+    throw new Error(
+      `Refusing to restore an empty Apartment table from backup file: ${backupFile}`
+    )
+  }
+
+  if (!payload.databaseUrlHost) {
+    throw new Error(
+      `Backup file is missing databaseUrlHost safety metadata: ${backupFile}`
+    )
+  }
+
+  const sourceHost = payload.databaseUrlHost
+  const targetHost = getDatabaseHost(targetDatabaseUrl)
+  if (sourceHost !== targetHost) {
+    throw new Error(
+      `Refusing to restore backup from database host "${sourceHost}" into "${targetHost}"`
+    )
+  }
+
+  return apartmentTable.rows
+}
+
 async function main() {
   const confirm = process.argv.includes("--yes-i-understand")
   if (!confirm) {
@@ -40,13 +81,11 @@ async function main() {
 
   const raw = await fs.readFile(backupFile, "utf8")
   const payload = JSON.parse(raw)
-  const apartmentTable = payload.tables?.find((table) => table.table === "Apartment")
-
-  if (!apartmentTable || !Array.isArray(apartmentTable.rows)) {
-    throw new Error(`Apartment table not found in backup file: ${backupFile}`)
-  }
-
-  const rows = apartmentTable.rows
+  const rows = getValidatedApartmentRows(
+    payload,
+    backupFile,
+    getRequiredEnv("DATABASE_URL")
+  )
   const prisma = new PrismaClient()
 
   try {
@@ -74,7 +113,9 @@ async function main() {
   )
 }
 
-main().catch((error) => {
-  console.error(error?.stack || error?.message || String(error))
-  process.exit(1)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error?.stack || error?.message || String(error))
+    process.exit(1)
+  })
+}
